@@ -336,8 +336,8 @@
     document.getElementById('tabs').style.display = on ? 'block' : 'none';
   }
 
-  /* ---------- AI recipe generator (GitHub Models) ---------- */
-  var PAT_KEY = 'gh_pat', MODEL_KEY = 'gh_model';
+  /* ---------- AI recipe generator (OpenRouter) ---------- */
+  var PAT_KEY = 'or_key', MODEL_KEY = 'or_model';
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 
@@ -347,28 +347,28 @@
     var card = el('div', 'card ai');
     card.appendChild(el('h1', null, 'Lag oppskrift med AI'));
 
-    card.appendChild(el('h2', null, 'GitHub-token (PAT)'));
+    card.appendChild(el('h2', null, 'OpenRouter API-nøkkel'));
     var pat = el('input');
-    pat.type = 'password'; pat.placeholder = 'github_pat_… (trenger Models: read)';
+    pat.type = 'password'; pat.placeholder = 'sk-or-…';
     pat.setAttribute('autocomplete', 'off');
     pat.value = lsGet(PAT_KEY);
-    var saved = el('p', 'count', pat.value ? 'Token er lagret på denne enheten.' : 'Ingen token lagret.');
-    var save = el('button', 'more', 'Lagre token');
+    var saved = el('p', 'count', pat.value ? 'Nøkkel er lagret på denne enheten.' : 'Ingen nøkkel lagret.');
+    var save = el('button', 'more', 'Lagre nøkkel');
     save.type = 'button';
-    var forget = el('button', 'more', 'Fjern token');
+    var forget = el('button', 'more', 'Fjern nøkkel');
     forget.type = 'button';
     save.onclick = function () {
       lsSet(PAT_KEY, pat.value.replace(/\s+/g, ''));
-      saved.textContent = pat.value ? 'Token lagret på denne enheten.' : 'Ingen token lagret.';
+      saved.textContent = pat.value ? 'Nøkkel lagret på denne enheten.' : 'Ingen nøkkel lagret.';
     };
-    forget.onclick = function () { lsSet(PAT_KEY, ''); pat.value = ''; saved.textContent = 'Token fjernet.'; };
+    forget.onclick = function () { lsSet(PAT_KEY, ''); pat.value = ''; saved.textContent = 'Nøkkel fjernet.'; };
     card.appendChild(pat); card.appendChild(saved); card.appendChild(save); card.appendChild(forget);
 
     card.appendChild(el('h2', null, 'Ingredienser'));
     var ing = el('textarea');
     ing.rows = 4; ing.placeholder = 'kylling, ris, brokkoli, soyasaus';
     var model = el('input');
-    model.type = 'text'; model.value = lsGet(MODEL_KEY) || 'openai/gpt-4.1-mini';
+    model.type = 'text'; model.value = lsGet(MODEL_KEY) || 'openai/gpt-4o-mini';
     model.setAttribute('aria-label', 'Modell');
     var go = el('button', 'more', 'Lag oppskrift');
     go.type = 'button';
@@ -381,28 +381,29 @@
       var token = lsGet(PAT_KEY) || pat.value.replace(/\s+/g, '');
       var list = ing.value.split(/[,;\n]+/), items = [], i;
       for (i = 0; i < list.length; i++) { var t = list[i].replace(/^\s+|\s+$/g, ''); if (t) items.push(t); }
-      if (!token) { out.textContent = 'Lagre en GitHub-token først.'; return; }
+      if (!token) { out.textContent = 'Lagre en OpenRouter-nøkkel først.'; return; }
       if (!items.length) { out.textContent = 'Skriv inn minst én ingrediens.'; return; }
       lsSet(MODEL_KEY, model.value);
       go.disabled = true;
       out.textContent = 'Lager oppskrift …';
       var x = new XMLHttpRequest();
-      x.open('POST', 'https://models.github.ai/inference/chat/completions', true);
+      x.open('POST', 'https://openrouter.ai/api/v1/chat/completions', true);
       x.setRequestHeader('Authorization', 'Bearer ' + token);
       x.setRequestHeader('Content-Type', 'application/json');
       x.timeout = 90000;
       function fail(m) { go.disabled = false; out.textContent = m; }
       x.ontimeout = function () { fail('Tok for lang tid. Prøv igjen.'); };
-      x.onerror = function () { fail('Ingen kontakt med GitHub Models (nettverk eller nettleseren blokkerer kallet).'); };
+      x.onerror = function () { fail('Ingen kontakt med OpenRouter (sjekk nettverket).'); };
       x.onload = function () {
         var d = null;
         try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
         go.disabled = false;
         if (x.status === 200 && d && d.choices && d.choices[0]) { out.textContent = d.choices[0].message.content; return; }
-        fail(x.status === 401 ? 'Ugyldig token.'
-          : x.status === 403 ? 'Tokenet mangler tillatelsen «Models: read».'
+        var detail = d && d.error && d.error.message ? ' ' + d.error.message : '';
+        fail(x.status === 401 ? 'Ugyldig nøkkel.'
+          : x.status === 402 ? 'Ikke nok kreditt på OpenRouter-kontoen.'
           : x.status === 429 ? 'For mange forespørsler. Vent litt og prøv igjen.'
-          : 'Feil fra GitHub Models (' + x.status + ').');
+          : 'Feil fra OpenRouter (' + x.status + ').' + detail);
       };
       x.send(JSON.stringify({
         model: model.value,

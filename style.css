@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f5f5; color: #333; font: 18px/1.5 Arial, Helvetica, sans-serif; }
+header { background: #333; padding: 12px 16px; }
+header a { color: #fff; font-size: 22px; font-weight: bold; text-decoration: none; }
+main { max-width: 800px; margin: 0 auto; padding: 12px; }
+a { color: #2c7a7b; }
+.msg { text-align: center; padding: 30px 0; }
+
+/* List */
+#q { width: 100%; padding: 12px; font-size: 18px; border: 1px solid #bbb; border-radius: 4px; margin-bottom: 8px; }
+.count { color: #777; font-size: 14px; margin: 0 0 8px; }
+ul.list { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #ddd; }
+ul.list li { border-bottom: 1px solid #eee; }
+ul.list li:last-child { border-bottom: 0; }
+ul.list a { display: block; padding: 14px 12px; color: #333; text-decoration: none; }
+.more { display: block; width: 100%; margin-top: 10px; padding: 14px; font-size: 18px; background: #fff; border: 1px solid #bbb; border-radius: 4px; }
+
+/* Recipe card, styled after the WP Recipe Maker "Classic" template */
+.card { background: #fff; border: 1px solid #aaa; padding: 20px; }
+.card h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.25; text-align: center; }
+.card .img { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto 14px; }
+.meta { border-top: 1px solid #aaa; border-bottom: 1px solid #aaa; padding: 8px 0; margin: 12px 0; text-align: center; font-size: 16px; }
+.tools { text-align: center; margin: 0 0 8px; }
+.tools button { font-size: 16px; padding: 10px 16px; margin: 4px; background: #fff; border: 1px solid #333; border-radius: 4px; }
+.tools button.on { background: #333; color: #fff; }
+.card h2 { font-size: 20px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #aaa; }
+.card h3 { font-size: 17px; margin: 14px 0 4px; }
+.card ul, .card ol { margin: 0; padding-left: 24px; }
+.card li { margin: 0 0 8px; white-space: pre-line; }
+.card ul.ing { list-style: none; padding: 0; }
+.card ul.ing li { white-space: normal; }
+.card ul.ing label { display: block; padding: 2px 0; }
+.card ul.ing input { width: 20px; height: 20px; vertical-align: middle; margin-right: 8px; }
+.card ul.ing input:checked + span { text-decoration: line-through; color: #999; }
+.kid { display: none; color: #b05a00; }
+.kids .kid { display: block; }
+.kids span.kid { display: inline; }
+.hack { background: #f0f7f7; border-left: 4px solid #2c7a7b; padding: 8px 12px; margin: 12px 0; }
+.src { margin-top: 20px; font-size: 14px; text-align: center; }
+.back { display: inline-block; margin: 4px 0 10px; }
+@media print { header, .tools, .back { display: none; } .card { border: 0; } }

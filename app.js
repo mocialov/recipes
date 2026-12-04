@@ -4,19 +4,20 @@
   var index = null;
   var PAGE = 50;
 
-  function get(url, cb) {
-    var x = new XMLHttpRequest();
-    x.open('GET', url, true);
-    x.onreadystatechange = function () {
-      if (x.readyState !== 4) return;
-      if (x.status === 200 || (x.status === 0 && x.responseText)) {
-        var data;
-        try { data = JSON.parse(x.responseText); } catch (e) { return cb(true); }
-        return cb(null, data);
+  // Authenticated GET against Supabase REST; refreshes an expired session once.
+  function api(path, cb, retried) {
+    var sess = loadSession();
+    if (!sess) return cb(true);
+    sb('GET', path, null, sess.access_token, function (status, data) {
+      if (status === 200) return cb(null, data);
+      if (status === 401 && !retried) {
+        return checkSession(function (ok) {
+          if (ok) return api(path, cb, true);
+          authed = false; setLogout(false); showLogin();
+        });
       }
       cb(true);
-    };
-    x.send();
+    });
   }
 
   function el(tag, cls, text) {
@@ -34,10 +35,10 @@
     document.title = 'Oppskrifter';
     if (!index) {
       msg('Laster …');
-      return get('data/index.json', function (err, data) {
+      return api('/rest/v1/recipes?select=id,title&order=title&limit=1000', function (err, data) {
         if (err) return msg('Kunne ikke laste oppskrifter.');
-        index = data;
-        for (var i = 0; i < index.length; i++) index[i].n = index[i].t.toLowerCase();
+        index = [];
+        for (var i = 0; i < data.length; i++) index.push({ id: data[i].id, t: data[i].title, n: data[i].title.toLowerCase() });
         showList();
       });
     }
@@ -111,8 +112,9 @@
 
   function showRecipe(id) {
     msg('Laster …');
-    get('data/r/' + id + '.json', function (err, r) {
-      if (err) return msg('Fant ikke oppskriften.');
+    api('/rest/v1/recipes?select=data&id=eq.' + id, function (err, rows) {
+      if (err || !rows.length) return msg('Fant ikke oppskriften.');
+      var r = rows[0].data;
       document.title = r.title;
       clear();
       var back = el('a', 'back', '← Alle oppskrifter');

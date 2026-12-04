@@ -284,14 +284,35 @@
     clear();
     var form = el('form', 'card login');
     form.appendChild(el('h1', null, 'Logg inn'));
-    form.appendChild(el('p', null, 'Skriv inn e-postadressen din, så sender vi en innloggingslenke.'));
+    form.appendChild(el('p', null, 'Skriv inn e-postadressen din, så sender vi en kode og en innloggingslenke.'));
     var email = el('input');
     email.type = 'email'; email.required = true; email.placeholder = 'e-post';
     email.setAttribute('autocomplete', 'email');
     var btn = el('button', 'more', 'Send lenke');
     btn.type = 'submit';
     var status = el('p', 'msg', note || '');
+    var code = el('input');
+    code.type = 'text'; code.placeholder = 'kode fra e-posten';
+    code.setAttribute('inputmode', 'numeric');
+    code.setAttribute('autocomplete', 'one-time-code');
+    code.style.display = 'none';
+    var vbtn = el('button', 'more', 'Logg inn med kode');
+    vbtn.type = 'button';
+    vbtn.style.display = 'none';
     form.appendChild(email); form.appendChild(btn); form.appendChild(status);
+    form.appendChild(code); form.appendChild(vbtn);
+    vbtn.onclick = function () {
+      var token = code.value.replace(/\s+/g, '');
+      if (!token) return;
+      vbtn.disabled = true;
+      sb('POST', '/auth/v1/verify', { type: 'email', email: email.value, token: token }, null, function (st, d) {
+        vbtn.disabled = false;
+        if (st === 200 && d && d.access_token) {
+          saveSession({ access_token: d.access_token, refresh_token: d.refresh_token });
+          authed = true; setLogout(true); route();
+        } else status.textContent = 'Feil eller utløpt kode. Prøv igjen.';
+      });
+    };
     form.onsubmit = function () {
       btn.disabled = true;
       status.textContent = 'Sender …';
@@ -299,7 +320,8 @@
       sb('POST', '/auth/v1/otp?redirect_to=' + encodeURIComponent(redirect),
         { email: email.value, create_user: false }, null, function (st) {
           btn.disabled = false;
-          status.textContent = st === 200 ? 'Sjekk e-posten din og trykk på lenken.'
+          if (st === 200) { code.style.display = 'block'; vbtn.style.display = 'block'; }
+          status.textContent = st === 200 ? 'Sjekk e-posten din. Skriv inn koden under, eller trykk på lenken.'
             : st === 429 ? 'For mange forsøk. Vent litt og prøv igjen.'
             : 'Kunne ikke sende lenke. Er e-posten registrert?';
         });

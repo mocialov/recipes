@@ -374,19 +374,23 @@
     model.setAttribute('aria-label', 'Modell');
     var go = el('button', 'more', 'Lag oppskrift');
     go.type = 'button';
+    var again = el('button', 'more', 'Lag en ny oppskrift');
+    again.type = 'button';
+    again.style.display = 'none';
     var out = el('div', 'airesult');
+    var seen = []; // titles of earlier suggestions, so a retry gives something different
     card.appendChild(ing);
     card.appendChild(el('p', 'count', 'Modell:'));
-    card.appendChild(model); card.appendChild(go); card.appendChild(out);
+    card.appendChild(model); card.appendChild(go); card.appendChild(again); card.appendChild(out);
 
-    go.onclick = function () {
+    function run() {
       var token = lsGet(PAT_KEY) || pat.value.replace(/\s+/g, '');
       var list = ing.value.split(/[,;\n]+/), items = [], i;
       for (i = 0; i < list.length; i++) { var t = list[i].replace(/^\s+|\s+$/g, ''); if (t) items.push(t); }
       if (!token) { out.textContent = 'Lagre en OpenRouter-nøkkel først.'; return; }
       if (!items.length) { out.textContent = 'Skriv inn minst én ingrediens.'; return; }
       lsSet(MODEL_KEY, model.value);
-      go.disabled = true;
+      go.disabled = true; again.disabled = true;
       out.textContent = 'Lager oppskrift …';
       // prompt.txt is editable without touching the code
       var p = new XMLHttpRequest();
@@ -403,14 +407,20 @@
         x.setRequestHeader('Authorization', 'Bearer ' + token);
         x.setRequestHeader('Content-Type', 'application/json');
         x.timeout = 90000;
-        function fail(m) { go.disabled = false; out.textContent = m; }
+        function fail(m) { go.disabled = false; again.disabled = false; out.textContent = m; }
         x.ontimeout = function () { fail('Tok for lang tid. Prøv igjen.'); };
         x.onerror = function () { fail('Ingen kontakt med OpenRouter (sjekk nettverket).'); };
         x.onload = function () {
           var d = null;
           try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
-          go.disabled = false;
-          if (x.status === 200 && d && d.choices && d.choices[0]) { out.textContent = d.choices[0].message.content; return; }
+          go.disabled = false; again.disabled = false;
+          if (x.status === 200 && d && d.choices && d.choices[0]) {
+            var text = d.choices[0].message.content;
+            out.textContent = text;
+            seen.push(text.replace(/^\s+/, '').split('\n')[0]);
+            again.style.display = 'block';
+            return;
+          }
           var detail = d && d.error && d.error.message ? ' ' + d.error.message : '';
           fail(x.status === 401 ? 'Ugyldig nøkkel.'
             : x.status === 402 ? 'Ikke nok kreditt på OpenRouter-kontoen.'
@@ -421,11 +431,15 @@
           model: model.value,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: 'Lag en oppskrift med disse ingrediensene: ' + items.join(', ') }
+            { role: 'user', content: 'Lag en oppskrift med disse ingrediensene: ' + items.join(', ') +
+              (seen.length ? '. Jeg har allerede fått disse forslagene og liker dem ikke: ' + seen.join('; ') +
+                '. Lag noe helt annet (annen type rett, gjerne annet kjøkken).' : '') }
           ]
         }));
       }
-    };
+    }
+    go.onclick = function () { seen = []; again.style.display = 'none'; run(); };
+    again.onclick = run;
     app.appendChild(card);
   }
 

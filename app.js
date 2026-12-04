@@ -333,14 +333,96 @@
   function setLogout(on) {
     var h = document.getElementById('logout');
     if (h) h.style.display = on ? 'inline' : 'none';
+    document.getElementById('tabs').style.display = on ? 'block' : 'none';
+  }
+
+  /* ---------- AI recipe generator (GitHub Models) ---------- */
+  var PAT_KEY = 'gh_pat', MODEL_KEY = 'gh_model';
+  function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+
+  function showAI() {
+    document.title = 'Lag oppskrift';
+    clear();
+    var card = el('div', 'card ai');
+    card.appendChild(el('h1', null, 'Lag oppskrift med AI'));
+
+    card.appendChild(el('h2', null, 'GitHub-token (PAT)'));
+    var pat = el('input');
+    pat.type = 'password'; pat.placeholder = 'github_pat_… (trenger Models: read)';
+    pat.setAttribute('autocomplete', 'off');
+    pat.value = lsGet(PAT_KEY);
+    var saved = el('p', 'count', pat.value ? 'Token er lagret på denne enheten.' : 'Ingen token lagret.');
+    var save = el('button', 'more', 'Lagre token');
+    save.type = 'button';
+    var forget = el('button', 'more', 'Fjern token');
+    forget.type = 'button';
+    save.onclick = function () {
+      lsSet(PAT_KEY, pat.value.replace(/\s+/g, ''));
+      saved.textContent = pat.value ? 'Token lagret på denne enheten.' : 'Ingen token lagret.';
+    };
+    forget.onclick = function () { lsSet(PAT_KEY, ''); pat.value = ''; saved.textContent = 'Token fjernet.'; };
+    card.appendChild(pat); card.appendChild(saved); card.appendChild(save); card.appendChild(forget);
+
+    card.appendChild(el('h2', null, 'Ingredienser'));
+    var ing = el('textarea');
+    ing.rows = 4; ing.placeholder = 'kylling, ris, brokkoli, soyasaus';
+    var model = el('input');
+    model.type = 'text'; model.value = lsGet(MODEL_KEY) || 'openai/gpt-4.1-mini';
+    model.setAttribute('aria-label', 'Modell');
+    var go = el('button', 'more', 'Lag oppskrift');
+    go.type = 'button';
+    var out = el('div', 'airesult');
+    card.appendChild(ing);
+    card.appendChild(el('p', 'count', 'Modell:'));
+    card.appendChild(model); card.appendChild(go); card.appendChild(out);
+
+    go.onclick = function () {
+      var token = lsGet(PAT_KEY) || pat.value.replace(/\s+/g, '');
+      var list = ing.value.split(/[,;\n]+/), items = [], i;
+      for (i = 0; i < list.length; i++) { var t = list[i].replace(/^\s+|\s+$/g, ''); if (t) items.push(t); }
+      if (!token) { out.textContent = 'Lagre en GitHub-token først.'; return; }
+      if (!items.length) { out.textContent = 'Skriv inn minst én ingrediens.'; return; }
+      lsSet(MODEL_KEY, model.value);
+      go.disabled = true;
+      out.textContent = 'Lager oppskrift …';
+      var x = new XMLHttpRequest();
+      x.open('POST', 'https://models.github.ai/inference/chat/completions', true);
+      x.setRequestHeader('Authorization', 'Bearer ' + token);
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.timeout = 90000;
+      function fail(m) { go.disabled = false; out.textContent = m; }
+      x.ontimeout = function () { fail('Tok for lang tid. Prøv igjen.'); };
+      x.onerror = function () { fail('Ingen kontakt med GitHub Models (nettverk eller nettleseren blokkerer kallet).'); };
+      x.onload = function () {
+        var d = null;
+        try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
+        go.disabled = false;
+        if (x.status === 200 && d && d.choices && d.choices[0]) { out.textContent = d.choices[0].message.content; return; }
+        fail(x.status === 401 ? 'Ugyldig token.'
+          : x.status === 403 ? 'Tokenet mangler tillatelsen «Models: read».'
+          : x.status === 429 ? 'For mange forespørsler. Vent litt og prøv igjen.'
+          : 'Feil fra GitHub Models (' + x.status + ').');
+      };
+      x.send(JSON.stringify({
+        model: model.value,
+        messages: [
+          { role: 'system', content: 'Du er en kokk. Svar på norsk i ren tekst uten markdown. Format: tittel, porsjoner, ingredienser (en per linje), fremgangsmåte (nummererte steg), eventuelle tips. Bruk hovedsakelig ingrediensene brukeren oppgir, og bare vanlige basisvarer i tillegg.' },
+          { role: 'user', content: 'Lag en oppskrift med disse ingrediensene: ' + items.join(', ') }
+        ]
+      }));
+    };
+    app.appendChild(card);
   }
 
   /* ---------- router ---------- */
   var authed = false;
   function route() {
     if (!authed) return;
-    var m = /^#r\/(\d+)$/.exec(location.hash);
-    if (m) showRecipe(m[1]); else showList();
+    var m = /^#r\/(\d+)$/.exec(location.hash), isAI = location.hash === '#ai';
+    document.getElementById('tab-list').className = isAI ? '' : 'on';
+    document.getElementById('tab-ai').className = isAI ? 'on' : '';
+    if (isAI) showAI(); else if (m) showRecipe(m[1]); else showList();
   }
   window.onhashchange = route;
 

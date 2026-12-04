@@ -341,6 +341,8 @@
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 
+  var FALLBACK_PROMPT = 'Du er en kokk. Svar på norsk i ren tekst uten markdown med tittel, porsjoner, ingredienser og nummererte steg. Lag en rask, sunn og familievennlig oppskrift med ingredienser fra norske supermarkeder.';
+
   function showAI() {
     document.title = 'Lag oppskrift';
     clear();
@@ -386,32 +388,43 @@
       lsSet(MODEL_KEY, model.value);
       go.disabled = true;
       out.textContent = 'Lager oppskrift …';
-      var x = new XMLHttpRequest();
-      x.open('POST', 'https://openrouter.ai/api/v1/chat/completions', true);
-      x.setRequestHeader('Authorization', 'Bearer ' + token);
-      x.setRequestHeader('Content-Type', 'application/json');
-      x.timeout = 90000;
-      function fail(m) { go.disabled = false; out.textContent = m; }
-      x.ontimeout = function () { fail('Tok for lang tid. Prøv igjen.'); };
-      x.onerror = function () { fail('Ingen kontakt med OpenRouter (sjekk nettverket).'); };
-      x.onload = function () {
-        var d = null;
-        try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
-        go.disabled = false;
-        if (x.status === 200 && d && d.choices && d.choices[0]) { out.textContent = d.choices[0].message.content; return; }
-        var detail = d && d.error && d.error.message ? ' ' + d.error.message : '';
-        fail(x.status === 401 ? 'Ugyldig nøkkel.'
-          : x.status === 402 ? 'Ikke nok kreditt på OpenRouter-kontoen.'
-          : x.status === 429 ? 'For mange forespørsler. Vent litt og prøv igjen.'
-          : 'Feil fra OpenRouter (' + x.status + ').' + detail);
+      // prompt.txt is editable without touching the code
+      var p = new XMLHttpRequest();
+      p.open('GET', 'prompt.txt?v=' + new Date().getTime(), true);
+      p.onreadystatechange = function () {
+        if (p.readyState !== 4) return;
+        send(p.status === 200 && p.responseText ? p.responseText : FALLBACK_PROMPT);
       };
-      x.send(JSON.stringify({
-        model: model.value,
-        messages: [
-          { role: 'system', content: 'Du er en kokk. Svar på norsk i ren tekst uten markdown. Format: tittel, porsjoner, ingredienser (en per linje), fremgangsmåte (nummererte steg), eventuelle tips. Bruk hovedsakelig ingrediensene brukeren oppgir, og bare vanlige basisvarer i tillegg.' },
-          { role: 'user', content: 'Lag en oppskrift med disse ingrediensene: ' + items.join(', ') }
-        ]
-      }));
+      p.send();
+
+      function send(systemPrompt) {
+        var x = new XMLHttpRequest();
+        x.open('POST', 'https://openrouter.ai/api/v1/chat/completions', true);
+        x.setRequestHeader('Authorization', 'Bearer ' + token);
+        x.setRequestHeader('Content-Type', 'application/json');
+        x.timeout = 90000;
+        function fail(m) { go.disabled = false; out.textContent = m; }
+        x.ontimeout = function () { fail('Tok for lang tid. Prøv igjen.'); };
+        x.onerror = function () { fail('Ingen kontakt med OpenRouter (sjekk nettverket).'); };
+        x.onload = function () {
+          var d = null;
+          try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
+          go.disabled = false;
+          if (x.status === 200 && d && d.choices && d.choices[0]) { out.textContent = d.choices[0].message.content; return; }
+          var detail = d && d.error && d.error.message ? ' ' + d.error.message : '';
+          fail(x.status === 401 ? 'Ugyldig nøkkel.'
+            : x.status === 402 ? 'Ikke nok kreditt på OpenRouter-kontoen.'
+            : x.status === 429 ? 'For mange forespørsler. Vent litt og prøv igjen.'
+            : 'Feil fra OpenRouter (' + x.status + ').' + detail);
+        };
+        x.send(JSON.stringify({
+          model: model.value,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: 'Lag en oppskrift med disse ingrediensene: ' + items.join(', ') }
+          ]
+        }));
+      }
     };
     app.appendChild(card);
   }

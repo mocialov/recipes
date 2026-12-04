@@ -28,3 +28,22 @@ create policy "own favorites" on public.favorites
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 grant select, insert, delete on public.favorites to authenticated;
+
+-- Searchable ingredient text (lowercase), kept in sync by a trigger
+alter table public.recipes add column if not exists ingredients_text text;
+
+create or replace function public.recipes_set_ingredients_text() returns trigger
+language plpgsql as $$
+begin
+  new.ingredients_text := (
+    select lower(string_agg(i->>'text', ' | '))
+    from jsonb_array_elements(coalesce(new.data->'ingredients', '[]'::jsonb)) g,
+         jsonb_array_elements(coalesce(g->'items', '[]'::jsonb)) i);
+  return new;
+end $$;
+
+drop trigger if exists recipes_ingredients_text on public.recipes;
+create trigger recipes_ingredients_text before insert or update of data on public.recipes
+  for each row execute function public.recipes_set_ingredients_text();
+
+update public.recipes set data = data where ingredients_text is null;

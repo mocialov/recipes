@@ -50,9 +50,43 @@
     var list = el('ul', 'list');
     var more = el('button', 'more', 'Vis flere');
     more.type = 'button';
-    app.appendChild(q); app.appendChild(count); app.appendChild(list); app.appendChild(more);
+    var row = el('div', 'searchrow');
+    var tog = el('button', 'tog', '▾');
+    tog.type = 'button';
+    tog.setAttribute('aria-label', 'Søk på ingredienser');
+    row.appendChild(q); row.appendChild(tog);
+    var q2 = el('input');
+    q2.id = 'q2'; q2.type = 'search'; q2.placeholder = 'Ingredienser, kommaseparert (f.eks. kylling, ris)';
+    q2.setAttribute('autocomplete', 'off');
+    q2.style.display = 'none';
+    app.appendChild(row); app.appendChild(q2); app.appendChild(count); app.appendChild(list); app.appendChild(more);
 
-    var matches = [], shown = 0, timer;
+    var matches = [], shown = 0, timer, timer2, ingIds = null, seq = 0;
+
+    tog.onclick = function () {
+      var open = q2.style.display === 'none';
+      q2.style.display = open ? 'block' : 'none';
+      tog.textContent = open ? '▴' : '▾';
+      if (open) q2.focus(); else { q2.value = ''; ingIds = null; filter(); }
+    };
+
+    // Ingredient search runs in the database: every listed ingredient must appear in the recipe.
+    function searchIngredients() {
+      var terms = q2.value.split(',').map(function (t) {
+        return t.replace(/[,()*%_"\\]/g, ' ').replace(/^\s+|\s+$/g, '').toLowerCase();
+      }).filter(function (t) { return t; });
+      var mine = ++seq;
+      if (!terms.length) { ingIds = null; return filter(); }
+      var conds = terms.map(function (t) { return 'ingredients_text.ilike.*' + encodeURIComponent(t) + '*'; });
+      api('/rest/v1/recipes?select=id&limit=1000&and=(' + conds.join(',') + ')', function (err, rows) {
+        if (mine !== seq) return;
+        if (err) { count.textContent = 'Kunne ikke søke på ingredienser.'; return; }
+        ingIds = {};
+        for (var i = 0; i < rows.length; i++) ingIds[rows[i].id] = true;
+        filter();
+      });
+    }
+    q2.oninput = function () { clearTimeout(timer2); timer2 = setTimeout(searchIngredients, 400); };
 
     function render(reset) {
       if (reset) { list.innerHTML = ''; shown = 0; }
@@ -76,7 +110,7 @@
         for (j = 0; j < words.length; j++) {
           if (words[j] && index[i].n.indexOf(words[j]) < 0) { ok = false; break; }
         }
-        if (ok) matches.push(index[i]);
+        if (ok && (!ingIds || ingIds[index[i].id])) matches.push(index[i]);
       }
       render(true);
     }

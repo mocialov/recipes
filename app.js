@@ -4,15 +4,15 @@
   var index = null;
   var PAGE = 50;
 
-  // Authenticated GET against Supabase REST; refreshes an expired session once.
-  function api(path, cb, retried) {
+  // Authenticated Supabase REST call; refreshes an expired session once.
+  function api(path, cb, retried, method, body) {
     var sess = loadSession();
     if (!sess) return cb(true);
-    sb('GET', path, null, sess.access_token, function (status, data) {
-      if (status === 200) return cb(null, data);
+    sb(method || 'GET', path, body || null, sess.access_token, function (status, data) {
+      if (status >= 200 && status < 300) return cb(null, data);
       if (status === 401 && !retried) {
         return checkSession(function (ok) {
-          if (ok) return api(path, cb, true);
+          if (ok) return api(path, cb, true, method, body);
           authed = false; setLogout(false); showLogin();
         });
       }
@@ -144,6 +144,25 @@
         };
         tools.appendChild(kb);
       }
+      var fb = el('button', null, '☆ Favoritt');
+      fb.type = 'button';
+      fb.disabled = true;
+      var isFav = false;
+      function paintFav() { fb.textContent = (isFav ? '★' : '☆') + ' Favoritt'; fb.className = isFav ? 'on' : ''; }
+      api('/rest/v1/favorites?select=recipe_id&recipe_id=eq.' + r.id, function (err, rows) {
+        if (err) return;
+        isFav = rows.length > 0; paintFav(); fb.disabled = false;
+      });
+      fb.onclick = function () {
+        fb.disabled = true;
+        var done = function (err) {
+          fb.disabled = false;
+          if (!err) { isFav = !isFav; paintFav(); }
+        };
+        if (isFav) api('/rest/v1/favorites?recipe_id=eq.' + r.id, done, false, 'DELETE');
+        else api('/rest/v1/favorites', done, false, 'POST', { recipe_id: r.id });
+      };
+      tools.appendChild(fb);
       var pb = el('button', null, 'Skriv ut');
       pb.type = 'button';
       pb.onclick = function () { window.print(); };
@@ -235,6 +254,7 @@
     x.setRequestHeader('apikey', SB_KEY);
     x.setRequestHeader('Authorization', 'Bearer ' + (token || SB_KEY));
     if (body) x.setRequestHeader('Content-Type', 'application/json');
+    if (method === 'POST' && path.indexOf('/rest/') === 0) x.setRequestHeader('Prefer', 'resolution=ignore-duplicates,return=minimal');
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       var data = null;
@@ -443,14 +463,45 @@
     app.appendChild(card);
   }
 
+  /* ---------- favourites ---------- */
+  function showFavs() {
+    document.title = 'Favoritter';
+    msg('Laster …');
+    api('/rest/v1/favorites?select=recipe_id,recipes(title)&order=created_at.desc', function (err, rows) {
+      if (err) return msg('Kunne ikke laste favoritter.');
+      clear();
+      if (!rows.length) return msg('Ingen favoritter ennå. Trykk «☆ Favoritt» på en oppskrift.');
+      var list = el('ul', 'list');
+      for (var i = 0; i < rows.length; i++) {
+        (function (row) {
+          var li = el('li', 'fav'), a = el('a', null, row.recipes ? row.recipes.title : '(oppskrift)');
+          a.href = '#r/' + row.recipe_id;
+          var rm = el('button', 'rm', 'Fjern');
+          rm.type = 'button';
+          rm.onclick = function () {
+            rm.disabled = true;
+            api('/rest/v1/favorites?recipe_id=eq.' + row.recipe_id, function (e) {
+              if (e) { rm.disabled = false; return; }
+              list.removeChild(li);
+              if (!list.firstChild) showFavs();
+            }, false, 'DELETE');
+          };
+          li.appendChild(a); li.appendChild(rm); list.appendChild(li);
+        })(rows[i]);
+      }
+      app.appendChild(list);
+    });
+  }
+
   /* ---------- router ---------- */
   var authed = false;
   function route() {
     if (!authed) return;
-    var m = /^#r\/(\d+)$/.exec(location.hash), isAI = location.hash === '#ai';
-    document.getElementById('tab-list').className = isAI ? '' : 'on';
+    var m = /^#r\/(\d+)$/.exec(location.hash), isAI = location.hash === '#ai', isFav = location.hash === '#fav';
+    document.getElementById('tab-list').className = isAI || isFav ? '' : 'on';
+    document.getElementById('tab-fav').className = isFav ? 'on' : '';
     document.getElementById('tab-ai').className = isAI ? 'on' : '';
-    if (isAI) showAI(); else if (m) showRecipe(m[1]); else showList();
+    if (isAI) showAI(); else if (isFav) showFavs(); else if (m) showRecipe(m[1]); else showList();
   }
   window.onhashchange = route;
 

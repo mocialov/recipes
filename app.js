@@ -222,11 +222,114 @@
     });
   }
 
+  /* ---------- auth (Supabase magic link, plain REST) ---------- */
+  var SB_URL = 'https://snwxccrpxibtfdncyskm.supabase.co';
+  var SB_KEY = 'sb_publishable_J6DX7tfzkZQR0HtLg57vlw_Dp5KzGz-';
+  var KEY = 'sb_session';
+
+  function sb(method, path, body, token, cb) {
+    var x = new XMLHttpRequest();
+    x.open(method, SB_URL + path, true);
+    x.setRequestHeader('apikey', SB_KEY);
+    x.setRequestHeader('Authorization', 'Bearer ' + (token || SB_KEY));
+    if (body) x.setRequestHeader('Content-Type', 'application/json');
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var data = null;
+      try { data = JSON.parse(x.responseText); } catch (e) { /* empty body */ }
+      cb(x.status, data);
+    };
+    x.send(body ? JSON.stringify(body) : null);
+  }
+
+  function saveSession(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } }
+  function loadSession() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function dropSession() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+
+  // The magic link returns to the site with the tokens in the URL hash.
+  function takeTokensFromHash() {
+    if (location.hash.indexOf('access_token=') < 0) return false;
+    var parts = location.hash.replace(/^#/, '').split('&'), o = {}, i, kv;
+    for (i = 0; i < parts.length; i++) {
+      kv = parts[i].split('=');
+      o[kv[0]] = decodeURIComponent(kv[1] || '');
+    }
+    if (!o.access_token) return false;
+    saveSession({ access_token: o.access_token, refresh_token: o.refresh_token });
+    history.replaceState ? history.replaceState(null, '', location.pathname + location.search) : (location.hash = '');
+    return true;
+  }
+
+  // cb(true) when the stored session is valid (refreshing it if needed)
+  function checkSession(cb) {
+    var s = loadSession();
+    if (!s) return cb(false);
+    sb('GET', '/auth/v1/user', null, s.access_token, function (status) {
+      if (status === 200) return cb(true);
+      if (!s.refresh_token) { dropSession(); return cb(false); }
+      sb('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token }, null, function (st, d) {
+        if (st === 200 && d && d.access_token) {
+          saveSession({ access_token: d.access_token, refresh_token: d.refresh_token });
+          cb(true);
+        } else if (st >= 400 && st < 500) { dropSession(); cb(false); }
+        else cb(true); // network/server trouble: don't lock the user out
+      });
+    });
+  }
+
+  function showLogin(note) {
+    document.title = 'Logg inn';
+    clear();
+    var form = el('form', 'card login');
+    form.appendChild(el('h1', null, 'Logg inn'));
+    form.appendChild(el('p', null, 'Skriv inn e-postadressen din, så sender vi en innloggingslenke.'));
+    var email = el('input');
+    email.type = 'email'; email.required = true; email.placeholder = 'e-post';
+    email.setAttribute('autocomplete', 'email');
+    var btn = el('button', 'more', 'Send lenke');
+    btn.type = 'submit';
+    var status = el('p', 'msg', note || '');
+    form.appendChild(email); form.appendChild(btn); form.appendChild(status);
+    form.onsubmit = function () {
+      btn.disabled = true;
+      status.textContent = 'Sender …';
+      var redirect = location.origin + location.pathname;
+      sb('POST', '/auth/v1/otp?redirect_to=' + encodeURIComponent(redirect),
+        { email: email.value, create_user: false }, null, function (st) {
+          btn.disabled = false;
+          status.textContent = st === 200 ? 'Sjekk e-posten din og trykk på lenken.'
+            : st === 429 ? 'For mange forsøk. Vent litt og prøv igjen.'
+            : 'Kunne ikke sende lenke. Er e-posten registrert?';
+        });
+      return false;
+    };
+    app.appendChild(form);
+  }
+
+  function setLogout(on) {
+    var h = document.getElementById('logout');
+    if (h) h.style.display = on ? 'inline' : 'none';
+  }
+
   /* ---------- router ---------- */
+  var authed = false;
   function route() {
+    if (!authed) return;
     var m = /^#r\/(\d+)$/.exec(location.hash);
     if (m) showRecipe(m[1]); else showList();
   }
   window.onhashchange = route;
-  route();
+
+  document.getElementById('logout').onclick = function () {
+    dropSession(); authed = false; setLogout(false); location.hash = ''; showLogin();
+    return false;
+  };
+
+  takeTokensFromHash();
+  msg('Laster …');
+  checkSession(function (ok) {
+    authed = ok;
+    setLogout(ok);
+    if (ok) route(); else showLogin();
+  });
 })();

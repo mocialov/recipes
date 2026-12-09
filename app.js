@@ -758,17 +758,14 @@
   };
 
   /* ---------- on-screen keyboard helpers ---------- */
-  // While typing: add room below the page, hide the header on short screens
-  // (landscape + keyboard) and scroll the field to the top so results stay visible.
+  // While typing: add room below the page so it can be scrolled above the keyboard,
+  // and hide the header on short screens (landscape + keyboard).
   var kbTimer;
   document.addEventListener('focusin', function (e) {
     var t = e.target;
     if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') || t.type === 'checkbox') return;
     clearTimeout(kbTimer);
     document.body.className = 'kb';
-    setTimeout(function () {
-      window.scrollTo(0, t.getBoundingClientRect().top + (window.pageYOffset || 0) - 8);
-    }, 350);
   });
   document.addEventListener('focusout', function () {
     clearTimeout(kbTimer);

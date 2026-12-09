@@ -31,16 +31,21 @@
   function msg(t) { clear(); app.appendChild(el('p', 'msg', t)); }
 
   /* ---------- list ---------- */
+  function loadIndex(cb) {
+    if (index) return cb(null);
+    api('/rest/v1/recipes?select=id,title&order=title&limit=1000', function (err, data) {
+      if (err) return cb(true);
+      index = [];
+      for (var i = 0; i < data.length; i++) index.push({ id: data[i].id, t: data[i].title, n: data[i].title.toLowerCase() });
+      cb(null);
+    });
+  }
+
   function showList() {
     document.title = 'Oppskrifter';
     if (!index) {
       msg('Laster …');
-      return api('/rest/v1/recipes?select=id,title&order=title&limit=1000', function (err, data) {
-        if (err) return msg('Kunne ikke laste oppskrifter.');
-        index = [];
-        for (var i = 0; i < data.length; i++) index.push({ id: data[i].id, t: data[i].title, n: data[i].title.toLowerCase() });
-        showList();
-      });
+      return loadIndex(function (err) { if (err) msg('Kunne ikke laste oppskrifter.'); else showList(); });
     }
     clear();
     var q = el('input');
@@ -527,15 +532,238 @@
     });
   }
 
+  /* ---------- planner (saved in this browser only) ---------- */
+  var PLAN_KEY = 'meal_plan';
+  var DAYS = ['søn', 'man', 'tir', 'ons', 'tor', 'fre', 'lør'];
+  var MONTHS = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'des'];
+  var UNITS = { gr: 'gr', gram: 'gr', g: 'gr', kg: 'kg', dl: 'dl', l: 'l', liter: 'l', ml: 'ml', cl: 'cl', ss: 'ss', ts: 'ts',
+    stk: 'stk', pk: 'pk', pakke: 'pakke', boks: 'boks', bunt: 'bunt', klype: 'klype', never: 'never', neve: 'neve',
+    skiver: 'skiver', skive: 'skiver', fedd: 'fedd', cm: 'cm', potte: 'potte', pose: 'pose', glass: 'glass' };
+  var FRACS = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+  var ingCache = {}; // recipe id -> ingredient groups
+
+  function loadPlan() {
+    try {
+      var p = JSON.parse(localStorage.getItem(PLAN_KEY));
+      if (p && p.plan) return p;
+    } catch (e) { /* none saved */ }
+    return { days: 7, plan: {} };
+  }
+  function savePlan(p) { try { localStorage.setItem(PLAN_KEY, JSON.stringify(p)); } catch (e) { /* private mode */ } }
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function isoDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+  function fmtNum(n) {
+    return (Math.round(n * 100) / 100).toString().replace('.', ',');
+  }
+
+  // "1 1/2 dl melk" -> { qty: 1.5, unit: 'dl', name: 'melk' }, or null if there is no usable amount
+  function parseIngredient(text) {
+    var m = /^\s*(?:(\d+)\s+)?(\d+)\/(\d+)\s+(.*)$/.exec(text), qty, rest;
+    if (m) {
+      qty = (m[1] ? +m[1] : 0) + (+m[2]) / (+m[3]);
+      rest = m[4];
+    } else {
+      m = /^\s*(\d+(?:[.,]\d+)?)?\s*([½¼¾⅓⅔])?\s*(.*)$/.exec(text);
+      if (!m || (!m[1] && !m[2])) return null;
+      qty = (m[1] ? parseFloat(m[1].replace(',', '.')) : 0) + (m[2] ? FRACS[m[2]] : 0);
+      rest = m[3];
+    }
+    if (!rest || /^[-–]\s*\d/.test(rest)) return null; // ranges like "2-3 stk"
+    var unit = '', w = /^(\S+)\s+(.+)$/.exec(rest);
+    if (w && UNITS[w[1].toLowerCase().replace(/\.$/, '')]) { unit = UNITS[w[1].toLowerCase().replace(/\.$/, '')]; rest = w[2]; }
+    if (unit === 'kg') { qty *= 1000; unit = 'gr'; }
+    else if (unit === 'l') { qty *= 10; unit = 'dl'; }
+    else if (unit === 'ml') { qty /= 100; unit = 'dl'; }
+    else if (unit === 'cl') { qty /= 10; unit = 'dl'; }
+    return { qty: qty, unit: unit, name: rest.replace(/^\s+|\s+$/g, '') };
+  }
+
+  function fmtAmount(qty, unit) {
+    if (unit === 'gr' && qty >= 1000) return fmtNum(qty / 1000) + ' kg';
+    if (unit === 'dl' && qty >= 10) return fmtNum(qty / 10) + ' l';
+    return fmtNum(qty) + (unit ? ' ' + unit : '');
+  }
+
+  // Sum the same ingredient (same name and unit) across all planned recipes.
+  function combine(ids) {
+    var map = {}, order = [], i, g, k, it, p, key;
+    for (i = 0; i < ids.length; i++) {
+      var groups = ingCache[ids[i]] || [];
+      for (g = 0; g < groups.length; g++) {
+        for (k = 0; k < groups[g].items.length; k++) {
+          it = groups[g].items[k].text;
+          p = parseIngredient(it);
+          key = p ? p.unit + '|' + p.name.split(',')[0].toLowerCase() : 'raw|' + it.toLowerCase();
+          if (!map[key]) { map[key] = { name: p ? p.name : it, unit: p ? p.unit : '', qty: 0, n: 0, raw: !p }; order.push(key); }
+          map[key].n++;
+          if (p) map[key].qty += p.qty;
+        }
+      }
+    }
+    var out = [];
+    for (i = 0; i < order.length; i++) {
+      var e = map[order[i]];
+      out.push({ sort: e.name.toLowerCase(), text: e.raw ? e.name + (e.n > 1 ? ' (×' + e.n + ')' : '') : fmtAmount(e.qty, e.unit) + ' ' + e.name });
+    }
+    out.sort(function (a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0; });
+    return out;
+  }
+
+  var ingOpen = false;
+
+  function showPlan() {
+    document.title = 'Planlegger';
+    msg('Laster …');
+    loadIndex(function (err) {
+      if (err) return msg('Kunne ikke laste oppskrifter.');
+      renderPlan();
+    });
+  }
+
+  function renderPlan() {
+    var state = loadPlan(), days = Math.max(1, Math.min(31, state.days || 7));
+    var titles = {}, i;
+    for (i = 0; i < index.length; i++) titles[index[i].id] = index[i].t;
+    clear();
+
+    var top = el('div', 'card');
+    top.appendChild(el('h1', null, 'Planlegger'));
+    var dl = el('label', null, 'Antall dager: ');
+    var dn = el('input');
+    dn.type = 'number'; dn.min = 1; dn.max = 31; dn.value = days;
+    dn.className = 'daysnum';
+    dn.onchange = function () {
+      var n = parseInt(dn.value, 10);
+      if (n >= 1 && n <= 31) { state.days = n; savePlan(state); renderPlan(); }
+    };
+    dl.appendChild(dn);
+    top.appendChild(dl);
+    top.appendChild(el('p', 'count', 'Planen lagres bare i denne nettleseren.'));
+    app.appendChild(top);
+
+    var ids = [], today = new Date(), d, key, list, j;
+    for (i = 0; i < days; i++) {
+      d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      key = isoDate(d);
+      (function (key, d) {
+        var box = el('div', 'card day');
+        box.appendChild(el('h2', null, DAYS[d.getDay()] + ' ' + d.getDate() + '. ' + MONTHS[d.getMonth()]));
+        var items = state.plan[key] || [];
+        var ul = el('ul', 'list');
+        for (var j = 0; j < items.length; j++) {
+          ids.push(items[j]);
+          (function (idx, rid) {
+            var li = el('li', 'fav'), a = el('a', null, titles[rid] || '(ukjent oppskrift)');
+            a.href = '#r/' + rid;
+            var rm = el('button', 'rm', 'Fjern');
+            rm.type = 'button';
+            rm.onclick = function () {
+              var p = loadPlan();
+              p.plan[key].splice(idx, 1);
+              if (!p.plan[key].length) delete p.plan[key];
+              savePlan(p); renderPlan();
+            };
+            li.appendChild(a); li.appendChild(rm); ul.appendChild(li);
+          })(j, items[j]);
+        }
+        if (items.length) box.appendChild(ul);
+
+        var add = el('button', 'more', '+ Legg til oppskrift');
+        add.type = 'button';
+        var pick = el('div', 'pick');
+        pick.style.display = 'none';
+        var s = el('input');
+        s.type = 'search'; s.placeholder = 'Søk etter oppskrift';
+        s.setAttribute('autocomplete', 'off');
+        var res = el('ul', 'list');
+        pick.appendChild(s); pick.appendChild(res);
+        add.onclick = function () {
+          var open = pick.style.display === 'none';
+          pick.style.display = open ? 'block' : 'none';
+          if (open) s.focus();
+        };
+        s.oninput = function () {
+          res.innerHTML = '';
+          var words = s.value.toLowerCase().split(/\s+/), found = 0, a, ok, w;
+          if (!s.value.replace(/\s+/g, '')) return;
+          for (var n = 0; n < index.length && found < 8; n++) {
+            ok = true;
+            for (w = 0; w < words.length; w++) if (words[w] && index[n].n.indexOf(words[w]) < 0) { ok = false; break; }
+            if (!ok) continue;
+            found++;
+            (function (rec) {
+              var li = el('li'), b = el('a', null, rec.t);
+              b.href = '#';
+              b.onclick = function () {
+                var p = loadPlan();
+                (p.plan[key] = p.plan[key] || []).push(rec.id);
+                savePlan(p); renderPlan();
+                return false;
+              };
+              li.appendChild(b); res.appendChild(li);
+            })(index[n]);
+          }
+        };
+        box.appendChild(add); box.appendChild(pick);
+        app.appendChild(box);
+      })(key, d);
+    }
+
+    // Shopping list for the days shown, collapsed by default
+    var shop = el('div', 'card');
+    var head = el('button', 'more', (ingOpen ? '▴' : '▾') + ' Ingredienser');
+    head.type = 'button';
+    var body = el('div');
+    body.style.display = ingOpen ? 'block' : 'none';
+    head.onclick = function () {
+      ingOpen = !ingOpen;
+      body.style.display = ingOpen ? 'block' : 'none';
+      head.textContent = (ingOpen ? '▴' : '▾') + ' Ingredienser' + head.suffix;
+    };
+    head.suffix = '';
+    shop.appendChild(head); shop.appendChild(body);
+    app.appendChild(shop);
+
+    if (!ids.length) { body.appendChild(el('p', 'count', 'Legg til oppskrifter for å se ingredienser.')); return; }
+    var missing = [], seen = {};
+    for (i = 0; i < ids.length; i++) if (!ingCache[ids[i]] && !seen[ids[i]]) { seen[ids[i]] = 1; missing.push(ids[i]); }
+
+    function fill() {
+      var items = combine(ids), ul = el('ul', 'ing');
+      for (var n = 0; n < items.length; n++) {
+        var li = el('li'), lb = el('label'), cb = el('input');
+        cb.type = 'checkbox';
+        lb.appendChild(cb); lb.appendChild(el('span', null, items[n].text));
+        li.appendChild(lb); ul.appendChild(li);
+      }
+      body.innerHTML = '';
+      body.appendChild(el('p', 'count', items.length + ' ingredienser fra ' + ids.length + ' oppskrifter'));
+      body.appendChild(ul);
+      head.suffix = ' (' + items.length + ')';
+      head.textContent = (ingOpen ? '▴' : '▾') + ' Ingredienser' + head.suffix;
+    }
+
+    if (!missing.length) return fill();
+    body.appendChild(el('p', 'count', 'Laster ingredienser …'));
+    api('/rest/v1/recipes?select=id,ingredients:data->ingredients&id=in.(' + missing.join(',') + ')', function (err, rows) {
+      if (err) { body.innerHTML = ''; body.appendChild(el('p', 'count', 'Kunne ikke laste ingredienser.')); return; }
+      for (var n = 0; n < rows.length; n++) ingCache[rows[n].id] = rows[n].ingredients || [];
+      if (document.getElementById('tab-plan').className === 'on') fill();
+    });
+  }
+
   /* ---------- router ---------- */
   var authed = false;
   function route() {
     if (!authed) return;
-    var m = /^#r\/(\d+)$/.exec(location.hash), isAI = location.hash === '#ai', isFav = location.hash === '#fav';
-    document.getElementById('tab-list').className = isAI || isFav ? '' : 'on';
+    var m = /^#r\/(\d+)$/.exec(location.hash), isAI = location.hash === '#ai', isFav = location.hash === '#fav', isPlan = location.hash === '#plan';
+    document.getElementById('tab-list').className = isAI || isFav || isPlan ? '' : 'on';
+    document.getElementById('tab-plan').className = isPlan ? 'on' : '';
     document.getElementById('tab-fav').className = isFav ? 'on' : '';
     document.getElementById('tab-ai').className = isAI ? 'on' : '';
-    if (isAI) showAI(); else if (isFav) showFavs(); else if (m) showRecipe(m[1]); else showList();
+    if (isAI) showAI(); else if (isFav) showFavs(); else if (isPlan) showPlan(); else if (m) showRecipe(m[1]); else showList();
   }
   window.onhashchange = route;
 

@@ -636,7 +636,22 @@
           p.list.splice(idx, 1);
           savePlan(p); renderPlan();
         };
-        li.appendChild(a); li.appendChild(rm); ul.appendChild(li);
+        function mover(label, dir, name) {
+          var b = el('button', 'mv', label), to = idx + dir;
+          b.type = 'button';
+          b.setAttribute('aria-label', name);
+          if (to < 0 || to >= ids.length) b.disabled = true;
+          b.onclick = function () {
+            var p = loadPlan(), t = p.list[idx];
+            p.list[idx] = p.list[to]; p.list[to] = t;
+            savePlan(p); renderPlan();
+          };
+          return b;
+        }
+        li.appendChild(a);
+        li.appendChild(mover('▲', -1, 'Flytt opp'));
+        li.appendChild(mover('▼', 1, 'Flytt ned'));
+        li.appendChild(rm); ul.appendChild(li);
       })(i, ids[i]);
     }
     if (ids.length) box.appendChild(ul);

@@ -648,9 +648,9 @@
           };
           return b;
         }
-        li.appendChild(a);
         li.appendChild(mover('▲', -1, 'Flytt opp'));
         li.appendChild(mover('▼', 1, 'Flytt ned'));
+        li.appendChild(a);
         li.appendChild(rm); ul.appendChild(li);
       })(i, ids[i]);
     }

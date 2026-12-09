@@ -12,20 +12,19 @@ drop policy if exists "recipes readable by logged-in users" on public.recipes;
 create policy "recipes readable by logged-in users"
   on public.recipes for select to authenticated using (true);
 
--- Per-user favourites
+-- Favourites shared by all logged-in users (user_id records who added it)
 create table if not exists public.favorites (
-  user_id    uuid    not null default auth.uid() references auth.users(id) on delete cascade,
-  recipe_id  integer not null references public.recipes(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  primary key (user_id, recipe_id)
+  recipe_id  integer primary key references public.recipes(id) on delete cascade,
+  user_id    uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
 );
 
 alter table public.favorites enable row level security;
 
 drop policy if exists "own favorites" on public.favorites;
-create policy "own favorites" on public.favorites
-  for all to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "shared favorites" on public.favorites;
+create policy "shared favorites" on public.favorites
+  for all to authenticated using (true) with check (true);
 
 grant select, insert, delete on public.favorites to authenticated;
 

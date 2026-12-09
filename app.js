@@ -623,8 +623,6 @@
     clear();
 
     var box = el('div', 'card');
-    box.appendChild(el('h1', null, 'Planlegger'));
-    box.appendChild(el('p', 'count', 'Planen lagres bare i denne nettleseren.'));
 
     var ul = el('ul', 'list');
     for (i = 0; i < ids.length; i++) {

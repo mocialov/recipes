@@ -61,3 +61,6 @@ ul.list li.fav a { flex: 1; }
 .pick input { width: 100%; padding: 12px; font-size: 18px; border: 1px solid #bbb; border-radius: 4px; margin: 8px 0; }
 .mv { margin-left: 6px; width: 44px; padding: 8px 0; font-size: 15px; background: #fff; border: 1px solid #888; border-radius: 4px; }
 .mv:disabled { opacity: .35; }
+
+body.kb { padding-bottom: 70vh; }
+@media (max-height: 520px) { body.kb header, body.kb nav { display: none; } }

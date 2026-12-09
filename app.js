@@ -757,6 +757,24 @@
     return false;
   };
 
+  /* ---------- on-screen keyboard helpers ---------- */
+  // While typing: add room below the page, hide the header on short screens
+  // (landscape + keyboard) and scroll the field to the top so results stay visible.
+  var kbTimer;
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') || t.type === 'checkbox') return;
+    clearTimeout(kbTimer);
+    document.body.className = 'kb';
+    setTimeout(function () {
+      window.scrollTo(0, t.getBoundingClientRect().top + (window.pageYOffset || 0) - 8);
+    }, 350);
+  });
+  document.addEventListener('focusout', function () {
+    clearTimeout(kbTimer);
+    kbTimer = setTimeout(function () { document.body.className = ''; }, 200);
+  });
+
   takeTokensFromHash();
   msg('Laster …');
   checkSession(function (ok) {

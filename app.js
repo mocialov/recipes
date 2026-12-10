@@ -215,10 +215,6 @@
         savePlan(p); paintPlan();
       };
       tools.appendChild(pl);
-      var pb = el('button', null, 'Skriv ut');
-      pb.type = 'button';
-      pb.onclick = function () { window.print(); };
-      tools.appendChild(pb);
       card.appendChild(tools);
 
       if (r.servings) {

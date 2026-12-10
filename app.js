@@ -202,6 +202,19 @@
         else api('/rest/v1/favorites', done, false, 'POST', { recipe_id: r.id });
       };
       tools.appendChild(fb);
+
+      var pl = el('button', null, '+ Planlegger');
+      pl.type = 'button';
+      function inPlan() { return loadPlan().list.indexOf(r.id) >= 0; }
+      function paintPlan() { var on = inPlan(); pl.textContent = (on ? '✓' : '+') + ' Planlegger'; pl.className = on ? 'on' : ''; }
+      paintPlan();
+      pl.onclick = function () {
+        var p = loadPlan();
+        if (inPlan()) p.list = p.list.filter(function (x) { return x !== r.id; });
+        else p.list.push(r.id);
+        savePlan(p); paintPlan();
+      };
+      tools.appendChild(pl);
       var pb = el('button', null, 'Skriv ut');
       pb.type = 'button';
       pb.onclick = function () { window.print(); };
@@ -655,45 +668,8 @@
       })(i, ids[i]);
     }
     if (ids.length) box.appendChild(ul);
-    else box.appendChild(el('p', 'msg', 'Ingen oppskrifter i planen ennå.'));
+    else box.appendChild(el('p', 'msg', 'Ingen oppskrifter i planen ennå. Trykk «+ Planlegger» på en oppskrift for å legge den til.'));
 
-    var add = el('button', 'more', '+ Legg til oppskrift');
-    add.type = 'button';
-    var pick = el('div', 'pick');
-    pick.style.display = 'none';
-    var s = el('input');
-    s.type = 'search'; s.placeholder = 'Søk etter oppskrift';
-    s.setAttribute('autocomplete', 'off');
-    var res = el('ul', 'list');
-    pick.appendChild(s); pick.appendChild(res);
-    add.onclick = function () {
-      var open = pick.style.display === 'none';
-      pick.style.display = open ? 'block' : 'none';
-      if (open) s.focus();
-    };
-    s.oninput = function () {
-      res.innerHTML = '';
-      var words = s.value.toLowerCase().split(/\s+/), found = 0, ok, w;
-      if (!s.value.replace(/\s+/g, '')) return;
-      for (var n = 0; n < index.length && found < 8; n++) {
-        ok = true;
-        for (w = 0; w < words.length; w++) if (words[w] && index[n].n.indexOf(words[w]) < 0) { ok = false; break; }
-        if (!ok) continue;
-        found++;
-        (function (rec) {
-          var li = el('li'), b = el('a', null, rec.t);
-          b.href = '#';
-          b.onclick = function () {
-            var p = loadPlan();
-            p.list.push(rec.id);
-            savePlan(p); renderPlan();
-            return false;
-          };
-          li.appendChild(b); res.appendChild(li);
-        })(index[n]);
-      }
-    };
-    box.appendChild(add); box.appendChild(pick);
     app.appendChild(box);
 
     // Shopping list for the planned recipes, collapsed by default
